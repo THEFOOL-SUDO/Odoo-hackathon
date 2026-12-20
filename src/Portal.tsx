@@ -309,6 +309,55 @@ export default function Portal({ db, refresh, logout }: any) {
         />
       </div>
       {!test && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="fg-lesson-minutes"
+              className="fg-label"
+            >
+              Duration (minutes)
+            </label>
+            <div className="flex flex-wrap items-center gap-1">
+              {[30, 45, 60, 90, 120].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    const el =
+                      modalFormRef.current?.querySelector<HTMLInputElement>(
+                        'input[name="minutes"]',
+                      );
+                    if (el) el.value = String(m);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-[#e6e7e1] hover:bg-[#14171f] hover:text-[#bdff32] text-[#14171f] text-[11px] font-bold tabular transition-colors"
+                >
+                  {m}m
+                </button>
+              ))}
+            </div>
+          </div>
+          <input
+            id="fg-lesson-minutes"
+            className="fg-input tabular"
+            name="minutes"
+            type="number"
+            min={15}
+            max={240}
+            step={1}
+            required
+            defaultValue={
+              l?.minutes ||
+              courses.find((c) => c.name === me.course)?.min ||
+              45
+            }
+            placeholder="e.g. 45, 60, 75"
+          />
+          <p className="text-[11px] text-[#5a616d] font-medium">
+            Choose a preset or enter any duration from 15 to 240 minutes.
+          </p>
+        </div>
+      )}
+      {!test && (
         <SoftButton
           disabled={busy}
           onClick={async () => {

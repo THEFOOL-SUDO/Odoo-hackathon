@@ -537,12 +537,14 @@ export function run(db, me, action, x) {
       check(
         office ||
           (me.role === "Instructor" &&
-            !r.offline &&
             (me.id === r.id ||
-              db.lessons.some(
-                (l) =>
-                  l.teacher === me.id && l.car === r.id && l.state === "Booked",
-              ))),
+              (!r.offline &&
+                db.lessons.some(
+                  (l) =>
+                    l.teacher === me.id &&
+                    l.car === r.id &&
+                    l.state === "Booked",
+                )))),
       );
       r.offline = !r.offline;
       if (r.offline) {
@@ -628,16 +630,24 @@ export function run(db, me, action, x) {
             ).length < 4,
           "Simulator limit reached",
         );
+      const defaultMinutes =
+        type === "RTO"
+          ? 120
+          : type === "Theory" || type === "Simulator"
+            ? 30
+            : course.min;
+      const customMinutes =
+        type !== "RTO" &&
+        x.minutes !== undefined &&
+        x.minutes !== null &&
+        String(x.minutes).trim() !== ""
+          ? z.coerce.number().int().min(15).max(240).parse(x.minutes)
+          : old?.minutes || defaultMinutes;
       const l = {
         student: p.id,
         type,
         kind: p.kind,
-        minutes:
-          type === "RTO"
-            ? 120
-            : type === "Theory" || type === "Simulator"
-              ? 30
-              : course.min,
+        minutes: customMinutes,
         buffer:
           course.min === 45 && ["Practical", "Extra"].includes(type) ? 15 : 0,
         teacher: x.teacher || null,

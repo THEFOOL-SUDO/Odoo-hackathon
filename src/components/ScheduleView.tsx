@@ -6,12 +6,13 @@ import {
   LayoutGrid,
   List,
   Plus,
+  UserCheck,
   Wrench,
 } from "lucide-react";
 import { day, remaining } from "../catalog.mjs";
 import { ScheduleList } from "./ScheduleList";
 import { ScheduleTimeline } from "./ScheduleTimeline";
-import { DarkButton, PrimaryButton, SoftButton, type Row } from "./ui";
+import { DarkButton, PrimaryButton, type Row } from "./ui";
 
 export function ScheduleView({
   db,
@@ -80,6 +81,12 @@ export function ScheduleView({
               {pendingCount} pending
             </span>
           )}
+          {teacher && me.offline && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-xs font-bold text-amber-900">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Marked absent
+            </span>
+          )}
           {!student && offlineCount > 0 && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#b55b56]/15 border border-[#b55b56]/30 text-xs font-bold text-[#8f3f3a] tabular">
               <Wrench className="w-3.5 h-3.5" />
@@ -136,7 +143,10 @@ export function ScheduleView({
           )}
           {teacher &&
             (me.offline ? (
-              <SoftButton disabled>Absence reported</SoftButton>
+              <PrimaryButton onClick={onReportAbsence}>
+                <UserCheck className="w-4 h-4" />
+                Mark present
+              </PrimaryButton>
             ) : (
               <DarkButton onClick={onReportAbsence}>Report absence</DarkButton>
             ))}
