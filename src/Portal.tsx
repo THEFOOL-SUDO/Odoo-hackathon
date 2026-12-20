@@ -1,59 +1,56 @@
-import { useState, useRef, type ReactNode } from "react";
-import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { motion } from "framer-motion";
+import { useRef, useState, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  CarFront,
+  Clock,
+  MapPin,
+  RotateCcw,
+  User,
+} from "lucide-react";
 import {
   courses,
   day,
-  ist,
   due,
+  ist,
+  money,
   questions,
   remaining,
-  money,
 } from "./catalog.mjs";
-import { brand, api, intake, form } from "./main";
-type Row = Record<string, any>;
-function input(
-  name: string,
-  title: string,
-  type = "text",
-  value: any = "",
-  required = true,
-) {
-  return (
-    <label>
-      {title}
-      <input
-        name={name}
-        type={type}
-        required={required}
-        step={type === "number" ? ".01" : undefined}
-        defaultValue={value}
-      />
-    </label>
-  );
-}
-function select(name: string, title: string, items: any[], optional = false) {
-  return (
-    <label>
-      {title}
-      <select name={name} required={!optional}>
-        {optional && <option value="">Automatic</option>}
-        {items.map((i) => (
-          <option key={i.id ?? i} value={i.id ?? i}>
-            {i.name ?? i}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-function tick(name: string, title: string) {
-  return (
-    <label>
-      <input type="checkbox" name={name} /> {title}
-    </label>
-  );
-}
+import { api, brand, form, intake } from "./main";
+import { ScheduleView } from "./components/ScheduleView";
+import { Shell } from "./components/Shell";
+import {
+  BillingTab,
+  InboxTab,
+  ReportsTab,
+} from "./components/tabs/FinanceAndAdminTabs";
+import {
+  DocumentsTab,
+  GuardiansTab,
+  LicenceTab,
+  ProgressTab,
+} from "./components/tabs/LearningTabs";
+import {
+  EnquiriesTab,
+  FleetTab,
+  PeopleTab,
+} from "./components/tabs/OperationsTabs";
+import { OverviewTab } from "./components/tabs/OverviewTab";
+import {
+  ActionModal,
+  CheckboxField,
+  DangerButton,
+  DarkButton,
+  Field,
+  PrimaryButton,
+  SelectField,
+  SlideOverDrawer,
+  SoftButton,
+  StatusBadge,
+  type Row,
+} from "./components/ui";
+
 async function pay(r: Row, finish: (a: string, x: Row) => void) {
   if (!(window as any).Razorpay)
     await new Promise((resolve, reject) => {
@@ -69,6 +66,17 @@ async function pay(r: Row, finish: (a: string, x: Row) => void) {
     handler: (x: Row) => finish("confirm", x),
   }).open();
 }
+
+type ModalState = {
+  title: string;
+  subtitle?: string;
+  wide?: boolean;
+  action: string;
+  data?: Row;
+  submitLabel: string;
+  fields: ReactNode;
+} | null;
+
 export default function Portal({ db, refresh, logout }: any) {
   const {
     me,
@@ -87,24 +95,44 @@ export default function Portal({ db, refresh, logout }: any) {
     quizzes,
     reviews,
   } = db;
+
   const owner = me.role === "Owner",
     staff = owner || me.role === "Admin",
     student = me.role === "Learner",
     guardian = me.role === "Guardian",
     teacher = me.role === "Instructor";
+
   const [page, P] = useState("Overview"),
     [msg, M] = useState(""),
     [busy, B] = useState(false),
     [q, Q] = useState(""),
     [range, R] = useState(30),
-    [ocr, O] = useState("");
+    [ocr, O] = useState(""),
+    [selectedLessonId, setSelectedLessonId] = useState<string | null>(null),
+    [modal, setModal] = useState<ModalState>(null),
+    [modalMsg, setModalMsg] = useState<{ text: string; error?: boolean } | null>(
+      null,
+    ),
+    [modalSlots, setModalSlots] = useState<string[]>([]);
+
+  const modalFormRef = useRef<HTMLFormElement>(null);
+
+  const openModal = (next: ModalState) => {
+    setModalMsg(null);
+    setModalSlots([]);
+    setModal(next);
+  };
+
   const canvas = useRef<HTMLCanvasElement>(null);
+
   const pupils = people.filter(
       (p: Row) => p.role === "Learner" && !p.provisional,
     ),
     teachers = people.filter((p: Row) => p.role === "Instructor");
+
   const name = (id: string) =>
     [...people, ...fleet].find((p) => p.id === id)?.name || "—";
+
   const tabs = [
     "Overview",
     ...(staff ? ["Enquiries", "People"] : []),
@@ -116,6 +144,11 @@ export default function Portal({ db, refresh, logout }: any) {
     ...(owner ? ["Reports"] : []),
     "Inbox",
   ];
+
+  const selectedLesson: Row | null = selectedLessonId
+    ? lessons.find((l: Row) => l.id === selectedLessonId) || null
+    : null;
+
   async function act(a: string, x: Row = {}, f?: HTMLFormElement) {
     B(true);
     M("Working…");
@@ -127,7 +160,7 @@ export default function Portal({ db, refresh, logout }: any) {
           x.label === "Signature"
             ? canvas.current?.toDataURL()
             : await new Promise<string>((resolve, reject) => {
-                if (!file.size || file.size > 2097152)
+                if (!file?.size || file.size > 2097152)
                   return reject(Error("Select a file under 2 MB"));
                 const reader = new FileReader();
                 reader.onload = () => resolve(String(reader.result));
@@ -144,6 +177,11 @@ export default function Portal({ db, refresh, logout }: any) {
       }
       const r = await api(a, x);
       if (a === "slots") {
+        setModalSlots(r.slots || []);
+        const text = r.slots.length
+          ? `${r.slots.length} available time${r.slots.length === 1 ? "" : "s"} — tap a slot below to fill start time.`
+          : "No matching slots for that date/selection. Try Automatic instructor or vehicle, or another day.";
+        setModalMsg({ text, error: !r.slots.length });
         M(
           r.slots.length
             ? "Available times · " + r.slots.join(" · ")
@@ -154,6 +192,7 @@ export default function Portal({ db, refresh, logout }: any) {
       if (a === "checkout") {
         await pay(r, act);
         M("Complete the payment in checkout.");
+        setModalMsg({ text: "Complete the payment in checkout." });
         return;
       }
       if (a === "download") {
@@ -165,211 +204,266 @@ export default function Portal({ db, refresh, logout }: any) {
         return;
       }
       await refresh();
-      M(a === "confirm" ? "Awaiting payment confirmation" : "Saved");
+      M(
+        r?.notice ||
+          (a === "confirm" ? "Awaiting payment confirmation" : "Saved"),
+      );
       f?.reset();
-      f?.closest("details")?.removeAttribute("open");
+      openModal(null);
+      if (a === "cancel" || a === "complete" || a === "result")
+        setSelectedLessonId(null);
     } catch (e: any) {
       M(e.message);
+      setModalMsg({ text: e.message, error: true });
     } finally {
       B(false);
     }
   }
-  const action = (
-    a: string,
-    title: string,
-    data: Row = {},
-    fields?: ReactNode,
-  ) =>
-    fields ? (
-      <details>
-        <summary>{title}</summary>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = e.currentTarget;
-            act(a, { ...form(f), ...data }, f);
-          }}
-        >
-          {fields}
-          <button disabled={busy}>{title}</button>
-        </form>
-      </details>
-    ) : (
-      <button
-        className="soft"
-        type="button"
-        disabled={busy}
-        onClick={() => act(a, data)}
-      >
-        {title}
-      </button>
-    );
-  const rows = (list: Row[], render: (r: Row) => ReactNode) => {
-    const items = list.filter(
-      (r) =>
-        !q ||
-        JSON.stringify([r, name(r.student), name(r.teacher), name(r.car)])
-          .toLowerCase()
-          .includes(q.toLowerCase()),
-    );
-    return items.length ? (
-      items.map((r) => <article key={r.id}>{render(r)}</article>)
-    ) : (
-      <p>No matching records.</p>
-    );
-  };
+
+  const pupilOptions = pupils.map((p: Row) => ({
+    ...p,
+    label: p.course ? `${p.name} (${p.course})` : p.name,
+  }));
+  const teacherOptions = teachers.map((t: Row) => ({
+    ...t,
+    label: `${t.name}${t.kind ? ` · ${t.kind}` : ""}${t.offline ? " (Offline)" : ""}`,
+  }));
+  const fleetOptions = fleet.map((v: Row) => ({
+    ...v,
+    label: `${v.name} (${v.kind}${v.offline ? " · Maintenance" : ""})`,
+  }));
+
   const who = staff ? (
-    select("student", "Learner", pupils)
+    <SelectField name="student" title="Learner" items={pupilOptions} />
   ) : (
     <input type="hidden" name="student" value={me.id} />
   );
-  const shift = (
-    <>
-      {input("from", "Shift starts", "time", "06:00")}
-      {input("until", "Shift ends", "time", "14:00")}
-      {input("expiry", "Qualification expires", "date")}
-      {select("kind", "Qualified for", ["Car", "Scooter", "Both"])}
-      {tick("woman", "Woman instructor")}
-    </>
+
+  const shiftFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <Field name="from" title="Shift starts" type="time" defaultValue="06:00" />
+      <Field name="until" title="Shift ends" type="time" defaultValue="14:00" />
+      <Field name="expiry" title="Qualification expires" type="date" />
+      <SelectField
+        name="kind"
+        title="Qualified for"
+        items={["Car", "Scooter", "Both"]}
+      />
+      <div className="sm:col-span-2">
+        <CheckboxField name="woman" title="Woman instructor" />
+      </div>
+    </div>
   );
-  const slot = (l?: Row, test = false) => (
-    <>
+
+  const slotFields = (
+    l?: Row,
+    test = false,
+    prefill?: { day?: string; time?: string; car?: string },
+  ) => (
+    <div className="space-y-3.5">
       {!l && who}
       {test ? (
-        <>
-          {input("reference", "Official reference")}
-          {input("location", "RTO location")}
-        </>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <Field name="reference" title="Official reference" />
+          <Field name="location" title="RTO location" />
+        </div>
       ) : (
-        <>
-          {!l &&
-            select("type", "Session", [
-              "Practical",
-              "Theory",
-              "Simulator",
-              "Extra",
-            ])}
-          {select("teacher", "Instructor", teachers, true)}
-          {select("car", "Vehicle", fleet, true)}
-        </>
-      )}
-      {input("day", "Date", "date", day())}
-      {input("time", "Start · IST", "time", "10:00")}
-      {!test && (
-        <button
-          type="button"
-          className="soft"
-          onClick={(e) =>
-            act("slots", { ...form(e.currentTarget.form!), id: l?.id })
-          }
-        >
-          Check availability
-        </button>
-      )}
-    </>
-  );
-  const schedule = (l: Row) => (
-    <>
-      <h3>
-        {l.start.replace("T", " ")} · {l.type}
-      </h3>
-      <p>
-        {name(l.student)} / {name(l.teacher)} / {name(l.car)} · {l.minutes} min
-      </p>
-      <b>
-        {l.state} {l.conflict ? "· Needs a car" : ""} {l.location} {l.reference}
-      </b>
-      {l.type === "RTO" ? (
-        staff &&
-        l.state === "Booked" && (
-          <>
-            {action(
-              "testCar",
-              "Assign car",
-              { id: l.id },
-              select("car", "Car", fleet),
-            )}
-            {action(
-              "result",
-              "Record result",
-              { id: l.id },
-              select("result", "Outcome", ["Passed", "Failed"]),
-            )}
-          </>
-        )
-      ) : (
-        <>
-          {((student && l.state === "Pending") ||
-            (!teacher && l.state === "Booked" && l.type !== "Trial")) &&
-            action(
-              "move",
-              l.state === "Pending" ? "Accept new time" : "Move lesson",
-              { id: l.id },
-              slot(l),
-            )}
-          {l.state === "Booked" && (
-            <>
-              {!teacher &&
-                action(
-                  "cancel",
-                  "Cancel lesson",
-                  { id: l.id },
-                  <>
-                    <p>
-                      Less than 3 hours before the lesson consumes a credit.
-                    </p>
-                    {staff && tick("school", "Cancelled by school")}
-                  </>,
-                )}
-              {!student &&
-                action(
-                  "complete",
-                  "Finish lesson",
-                  { id: l.id },
-                  <>
-                    {tick("absent", "Absent")}
-                    {input("driver", "Actual driver")}
-                    {input("skill", "Skill or topic")}
-                    {input("score", "Rating out of 5", "number")}
-                    {input("feedback", "Learner feedback")}
-                    {input(
-                      "internal",
-                      "Private teaching notes",
-                      "text",
-                      "",
-                      false,
-                    )}
-                    {tick("published", "Share with approved guardians")}
-                  </>,
-                )}
-            </>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {!l && (
+            <div className="sm:col-span-2">
+              <SelectField
+                name="type"
+                title="Session"
+                items={["Practical", "Theory", "Simulator", "Extra"]}
+              />
+            </div>
           )}
-        </>
+          <SelectField
+            name="teacher"
+            title="Instructor"
+            items={teacherOptions}
+            optional
+            defaultValue={l?.teacher}
+          />
+          <SelectField
+            name="car"
+            title="Vehicle"
+            items={fleetOptions}
+            optional
+            defaultValue={prefill?.car ?? l?.car}
+          />
+        </div>
       )}
-    </>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <Field
+          name="day"
+          title="Date"
+          type="date"
+          defaultValue={prefill?.day || l?.start?.slice(0, 10) || day()}
+        />
+        <Field
+          name="time"
+          title="Start · IST"
+          type="time"
+          defaultValue={prefill?.time || l?.start?.slice(11, 16) || "13:00"}
+        />
+      </div>
+      {!test && (
+        <SoftButton
+          disabled={busy}
+          onClick={async () => {
+            const f = modalFormRef.current;
+            if (f) await act("slots", { ...form(f), id: l?.id });
+          }}
+        >
+          {busy ? "Checking…" : "Check availability"}
+        </SoftButton>
+      )}
+    </div>
   );
-  const vehicle = (v?: Row) =>
-    action(
-      "fleet",
-      v ? "Update papers" : "Add vehicle",
-      { id: v?.id },
-      <>
-        {input("name", "Registration", "text", v?.name)}
-        {v ? (
-          <input type="hidden" name="kind" value={v.kind} />
-        ) : (
-          select("kind", "Class", ["Car", "Scooter"])
-        )}
-        {input("insurance", "Insurance expiry", "date", v?.insurance)}
-        {input("service", "Next service", "date", v?.service)}
-        {input("papers", "Document references", "text", v?.papers)}
-      </>,
-    );
+
+  // Open modal helpers
+  const openNewLesson = (prefill?: {
+    day?: string;
+    time?: string;
+    car?: string;
+  }) =>
+    openModal({
+      title: "New lesson",
+      subtitle: prefill?.car
+        ? `Pre-filled for ${name(prefill.car)} · ${prefill.day || day()} ${prefill.time || ""}`
+        : "Schedule a practical, theory, simulator, or extra session",
+      action: "book",
+      submitLabel: "Book lesson",
+      fields: slotFields(undefined, false, prefill),
+    });
+
+  const openMoveLesson = (l: Row) =>
+    openModal({
+      title: l.state === "Pending" ? "Accept new time" : "Move lesson",
+      subtitle: `${name(l.student)} · ${l.start.replace("T", " ")} IST`,
+      action: "move",
+      data: { id: l.id },
+      submitLabel: l.state === "Pending" ? "Confirm new time" : "Move lesson",
+      fields: slotFields(l),
+    });
+
+  const openCancelLesson = (l: Row) =>
+    openModal({
+      title: "Cancel lesson",
+      subtitle: `${name(l.student)} · ${l.start.replace("T", " ")} IST`,
+      action: "cancel",
+      data: { id: l.id },
+      submitLabel: "Confirm cancellation",
+      fields: (
+        <div className="space-y-3">
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+            Cancelling less than 3 hours before the lesson consumes a credit.
+            School disruptions preserve credit.
+          </div>
+          {staff && <CheckboxField name="school" title="Cancelled by school" />}
+        </div>
+      ),
+    });
+
+  const openFinishLesson = (l: Row) =>
+    openModal({
+      title: "Finish lesson",
+      subtitle: `${name(l.student)} · ${l.type}`,
+      action: "complete",
+      data: { id: l.id },
+      submitLabel: "Save feedback & finish",
+      fields: (
+        <div className="space-y-3.5">
+          <CheckboxField name="absent" title="Mark learner absent" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field name="driver" title="Actual driver" />
+            <Field name="skill" title="Skill or topic" />
+          </div>
+          <Field name="score" title="Rating out of 5" type="number" />
+          <Field name="feedback" title="Learner feedback" />
+          <Field
+            name="internal"
+            title="Private teaching notes"
+            required={false}
+          />
+          <CheckboxField
+            name="published"
+            title="Share with approved guardians"
+          />
+        </div>
+      ),
+    });
+
+  const openVehicleModal = (v?: Row) =>
+    openModal({
+      title: v ? `Update papers · ${v.name}` : "Add vehicle",
+      subtitle: v ? "Keep insurance and service dates current" : undefined,
+      action: "fleet",
+      data: { id: v?.id },
+      submitLabel: v ? "Update papers" : "Add vehicle",
+      fields: (
+        <div className="space-y-3.5">
+          <Field name="name" title="Registration" defaultValue={v?.name} />
+          {v ? (
+            <input type="hidden" name="kind" value={v.kind} />
+          ) : (
+            <SelectField name="kind" title="Class" items={["Car", "Scooter"]} />
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field
+              name="insurance"
+              title="Insurance expiry"
+              type="date"
+              defaultValue={v?.insurance}
+            />
+            <Field
+              name="service"
+              title="Next service"
+              type="date"
+              defaultValue={v?.service}
+            />
+          </div>
+          <Field
+            name="papers"
+            title="Document references"
+            defaultValue={v?.papers}
+          />
+        </div>
+      ),
+    });
+
+  const openMaintenanceDrawer = (v: Row) =>
+    openModal({
+      title: v.name,
+      subtitle: v.offline ? "Currently under maintenance" : "Vehicle status",
+      action: "offline",
+      data: { id: v.id },
+      submitLabel: v.offline ? "Restore vehicle" : "Report breakdown",
+      fields: (
+        <div className="space-y-3 text-sm text-[#4a515d]">
+          <p>
+            {v.offline
+              ? "Restoring this vehicle makes it available for booking on the timeline immediately."
+              : "Marking this vehicle offline will automatically attempt to reassign upcoming lessons."}
+          </p>
+          {staff && (
+            <SoftButton onClick={() => openVehicleModal(v)}>
+              Update insurance / service papers
+            </SoftButton>
+          )}
+        </div>
+      ),
+    });
+
+  // Reporting calculations
   const recent = (r: Row) =>
     day(r.created) >= day(Date.now() - (range - 1) * 86400000);
   const total = (list: Row[]) => list.reduce((sum, r) => sum + r.amount, 0);
   const period = payments.filter(recent),
-    earned = total(period);
+    earned = total(period),
+    fleetCost = total(costs.filter(recent));
+
   const firstTests = pupils
     .map(
       (p: Row) =>
@@ -385,7 +479,8 @@ export default function Portal({ db, refresh, logout }: any) {
     .filter(
       (l: Row) => l && recent({ created: Date.parse(l.start + "+05:30") }),
     );
-  const reportRows = [
+
+  const reportRows: (string | number)[][] = [
     ["Net collections", earned],
     [
       "First passes",
@@ -404,6 +499,7 @@ export default function Portal({ db, refresh, logout }: any) {
       total(costs.filter((r: Row) => r.car === v.id && recent(r))),
     ]),
   ];
+
   const chart = courses.map((c) => ({
     name: c.name,
     INR: total(
@@ -413,748 +509,885 @@ export default function Portal({ db, refresh, logout }: any) {
       ),
     ),
   }));
+
   const today = lessons.filter((l: Row) => l.start.startsWith(day()));
-  const amount = input("amount", "Amount in INR", "number");
-  const notice = (
-    <p className="notice" role="status" onClick={() => M("")}>
-      {msg}
-    </p>
-  );
+
   return (
-    <div className="portal">
-      <header>
-        {brand}
-        <span>
-          {db.demo ? "Demo · Sample data only · " : ""}
-          {me.name} · {me.role}
-        </span>
-        <button onClick={logout}>Sign out</button>
-      </header>
-      <nav>
-        {tabs.map((t) => (
-          <button
-            key={t}
-            className={page === t ? "on" : ""}
-            onClick={() => {
-              P(t);
-              Q("");
-              M("");
-            }}
-          >
-            {t}
-          </button>
-        ))}
-      </nav>
-      <div className="between">
-        <h2>{page}</h2>
-        <input
-          placeholder="Search this view"
-          aria-label="Search this view"
-          value={q}
-          onChange={(e) => Q(e.target.value)}
-        />
-      </div>
-      {msg && notice}
-      <motion.section
-        key={page}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="panel"
+    <>
+      <Shell
+        brand={brand}
+        demo={!!db.demo}
+        userName={me.name}
+        userRole={me.role}
+        tabs={tabs}
+        page={page}
+        onPage={(t) => {
+          P(t);
+          Q("");
+          M("");
+        }}
+        search={q}
+        onSearch={Q}
+        msg={msg}
+        onClearMsg={() => M("")}
+        onLogout={logout}
       >
         {page === "Overview" && (
-          <>
-            <div className="cards">
-              {(guardian
-                ? [
-                    ["Shared notes", progress.length],
-                    ["Links", links.length],
-                  ]
-                : [
-                    ["Today’s sessions", today.length],
-                    [
-                      "Awaiting approval",
-                      lessons.filter((l: Row) => l.state === "Pending").length,
-                    ],
-                    ...[
-                      student
-                        ? ["Credits free", remaining(db, me)]
-                        : ["Vehicles", fleet.length],
-                    ],
-                    ...[
-                      owner
-                        ? ["Period collections", money(earned)]
-                        : ["Messages", alerts.length],
-                    ],
-                  ]
-              ).map(([k, v]) => (
-                <article key={k}>
-                  <small>{k}</small>
-                  <h2>{v}</h2>
-                </article>
-              ))}
-            </div>
-            <h3>{guardian ? "Shared progress" : "Today’s schedule"}</h3>
-            {guardian
-              ? rows(progress, (r) => (
-                  <p>
-                    {name(r.student)} · {r.skill} · {r.feedback}
-                  </p>
-                ))
-              : rows(today, schedule)}
-          </>
+          <OverviewTab
+            db={db}
+            me={me}
+            today={today}
+            fleet={fleet}
+            lessons={lessons}
+            progress={progress}
+            links={links}
+            alerts={alerts}
+            earned={earned}
+            name={name}
+            query={q}
+            onSelectLesson={(l) => setSelectedLessonId(l.id)}
+            onNewLesson={openNewLesson}
+            onGoTo={(t) => {
+              P(t);
+              Q("");
+            }}
+            onSelectMaintenance={openMaintenanceDrawer}
+          />
         )}
+
         {page === "Enquiries" && (
-          <>
-            {action(
-              "lead",
-              "New enquiry",
-              {},
-              <>
-                {intake()}
-                {select("source", "Source", ["Phone", "WhatsApp", "Walk-in"])}
-              </>,
-            )}
-            {rows(leads, (l) => (
-              <>
-                <h3>
-                  {l.name} · {l.stage}
-                </h3>
-                <p>
-                  {l.source} · {l.course} · {l.phone} · {l.email} · {l.pickup} ·{" "}
-                  {l.requested} · {l.preference} ·{" "}
-                  {l.licence ? "Has learner licence" : "Licence pending"}
-                </p>
-                <p>
-                  {l.note} {l.follow}
-                </p>
-                {!l.student && (
-                  <>
-                    {action(
-                      "trialSlot",
-                      "Book trial",
-                      { id: l.id },
-                      <>
-                        {input("day", "Date", "date", day())}
-                        {input("time", "Time", "time", "10:00")}
-                        {select("teacher", "Instructor", teachers, true)}
-                        {select("car", "Vehicle", fleet, true)}
-                      </>,
-                    )}
-                    {action(
-                      "follow",
-                      "Update trial",
-                      { id: l.id },
-                      <>
-                        {select("stage", "Stage", [
-                          "Contacted",
-                          "Trial requested",
-                          "Trial completed",
-                          "Closed",
-                        ])}
-                        {input("note", "Outcome or notes")}
-                        {input("follow", "Follow up", "date")}
-                      </>,
-                    )}
-                    {action("invite", "Approve enrolment and invite", {
-                      role: "Learner",
-                      lead: l.id,
-                    })}
-                  </>
-                )}
-              </>
-            ))}
-          </>
+          <EnquiriesTab
+            leads={leads}
+            query={q}
+            busy={busy}
+            onNewEnquiry={() =>
+              openModal({
+                title: "New enquiry",
+                wide: true,
+                action: "lead",
+                submitLabel: "Save enquiry",
+                fields: (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {intake()}
+                    <SelectField
+                      name="source"
+                      title="Source"
+                      items={["Phone", "WhatsApp", "Walk-in"]}
+                    />
+                  </div>
+                ),
+              })
+            }
+            onBookTrial={(l) =>
+              openModal({
+                title: `Book trial · ${l.name}`,
+                action: "trialSlot",
+                data: { id: l.id },
+                submitLabel: "Book trial",
+                fields: (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <Field
+                      name="day"
+                      title="Date"
+                      type="date"
+                      defaultValue={day()}
+                    />
+                    <Field
+                      name="time"
+                      title="Time"
+                      type="time"
+                      defaultValue="10:00"
+                    />
+                    <SelectField
+                      name="teacher"
+                      title="Instructor"
+                      items={teacherOptions}
+                      optional
+                    />
+                    <SelectField
+                      name="car"
+                      title="Vehicle"
+                      items={fleetOptions}
+                      optional
+                    />
+                  </div>
+                ),
+              })
+            }
+            onUpdateTrial={(l) =>
+              openModal({
+                title: `Update trial · ${l.name}`,
+                action: "follow",
+                data: { id: l.id },
+                submitLabel: "Save update",
+                fields: (
+                  <div className="space-y-3.5">
+                    <SelectField
+                      name="stage"
+                      title="Stage"
+                      items={[
+                        "Contacted",
+                        "Trial requested",
+                        "Trial completed",
+                        "Closed",
+                      ]}
+                    />
+                    <Field name="note" title="Outcome or notes" />
+                    <Field name="follow" title="Follow up" type="date" />
+                  </div>
+                ),
+              })
+            }
+            onApproveInvite={(l) =>
+              act("invite", { role: "Learner", lead: l.id })
+            }
+          />
         )}
+
         {page === "People" && (
-          <>
-            {(owner
-              ? ["Admin", "Instructor", "Guardian"]
-              : ["Instructor", "Guardian"]
-            ).map((role) => (
-              <div key={role}>
-                {action(
-                  "invite",
-                  "Invite " + role,
-                  { role },
-                  <>
-                    {input("name", "Name")}
-                    {input("email", "Email", "email")}
-                    {input("phone", "Phone", "tel")}
-                    {role === "Instructor" && shift}
+          <PeopleTab
+            owner={owner}
+            people={people}
+            query={q}
+            busy={busy}
+            onInviteRole={(role) =>
+              openModal({
+                title: `Invite ${role}`,
+                action: "invite",
+                data: { role },
+                submitLabel: `Send ${role} invite`,
+                fields: (
+                  <div className="space-y-3.5">
+                    <Field name="name" title="Name" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <Field name="email" title="Email" type="email" />
+                      <Field name="phone" title="Phone" type="tel" />
+                    </div>
+                    {role === "Instructor" && shiftFields}
                     {role === "Guardian" && (
                       <>
                         {who}
-                        <label>
-                          <input type="checkbox" required />
-                          Identity verified
-                        </label>
+                        <CheckboxField title="Identity verified" required />
                       </>
                     )}
-                  </>,
-                )}
-              </div>
-            ))}
-            {rows(people, (p) => (
-              <>
-                <h3>
-                  {p.name} · {p.role}
-                </h3>
-                <p>
-                  {p.email} · {p.phone} {p.course} {p.pickup} {p.expiry}{" "}
-                  {!p.active ? "Inactive" : ""}
-                </p>
-                {p.invite &&
-                  action("resend", "Resend invitation", { id: p.id })}
-                {owner &&
-                  p.role !== "Owner" &&
-                  action("toggle", p.active ? "Deactivate" : "Restore", {
-                    id: p.id,
-                  })}
-                {p.role === "Instructor" && (
-                  <>
-                    {action("shift", "Update shift", { id: p.id }, shift)}
-                    {action(
-                      "offline",
-                      p.offline ? "Return to work" : "Mark absent",
-                      { id: p.id },
-                    )}
-                  </>
-                )}
-                {p.role === "Guardian" &&
-                  action("link", "Verify and link", { id: p.id }, who)}
-              </>
-            ))}
-          </>
+                  </div>
+                ),
+              })
+            }
+            onResend={(p) => act("resend", { id: p.id })}
+            onToggleActive={(p) => act("toggle", { id: p.id })}
+            onUpdateShift={(p) =>
+              openModal({
+                title: `Update shift · ${p.name}`,
+                action: "shift",
+                data: { id: p.id },
+                submitLabel: "Update shift",
+                fields: shiftFields,
+              })
+            }
+            onToggleOffline={(p) => act("offline", { id: p.id })}
+            onLinkGuardian={(p) =>
+              openModal({
+                title: `Link guardian · ${p.name}`,
+                action: "link",
+                data: { id: p.id },
+                submitLabel: "Verify and link",
+                fields: who,
+              })
+            }
+          />
         )}
+
         {page === "Schedule" && (
-          <>
-            {!teacher && action("book", "New lesson", {}, slot())}
-            {teacher &&
-              action(
-                "offline",
-                me.offline ? "Absence reported" : "Report absence",
-                { id: me.id },
-              )}
-            {rows(
-              [...lessons].sort((a, b) => b.start.localeCompare(a.start)),
-              schedule,
-            )}
-          </>
+          <ScheduleView
+            db={db}
+            me={me}
+            fleet={fleet}
+            lessons={lessons}
+            query={q}
+            name={name}
+            onSelectLesson={(l) => setSelectedLessonId(l.id)}
+            onNewLesson={openNewLesson}
+            onReportAbsence={() => act("offline", { id: me.id })}
+            onSelectMaintenance={openMaintenanceDrawer}
+          />
         )}
+
         {page === "Fleet" && (
-          <>
-            {staff && vehicle()}
-            {rows(fleet, (v) => (
-              <>
-                <h3>
-                  {v.name} · {v.kind} {v.offline ? "· Unavailable" : ""}
-                </h3>
-                {staff && (
-                  <>
-                    <p>
-                      Insurance {v.insurance} · Service {v.service} · {v.papers}
-                    </p>
-                    {vehicle(v)}
-                    {action(
-                      "expense",
-                      "Record expense",
-                      { car: v.id },
-                      <>
-                        {select("type", "Category", [
+          <FleetTab
+            staff={staff}
+            fleet={fleet}
+            costs={costs}
+            query={q}
+            busy={busy}
+            name={name}
+            onAddVehicle={() => openVehicleModal()}
+            onEditVehicle={(v) => openVehicleModal(v)}
+            onRecordExpense={(v) =>
+              openModal({
+                title: `Record expense · ${v.name}`,
+                action: "expense",
+                data: { car: v.id },
+                submitLabel: "Record expense",
+                fields: (
+                  <div className="space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <SelectField
+                        name="type"
+                        title="Category"
+                        items={[
                           "Fuel",
                           "Service",
                           "Fine",
                           "Insurance",
                           "Repair",
-                        ])}
-                        {input("when", "Time", "datetime-local", ist())}
-                        {amount}
-                        {input("note", "Details")}
-                      </>,
-                    )}
-                  </>
-                )}
-                {(staff || !v.offline) &&
-                  action(
-                    "offline",
-                    v.offline ? "Restore vehicle" : "Report breakdown",
-                    { id: v.id },
-                  )}
-              </>
-            ))}
-            {rows(costs, (c) => (
-              <p>
-                {name(c.car)} · {c.type} · {c.when} · {money(c.amount)} ·{" "}
-                {c.note} · {c.driver}
-              </p>
-            ))}
-          </>
-        )}
-        {page === "Progress" && (
-          <>
-            {(student || staff) &&
-              rows(pupils, (p) => (
-                <>
-                  <b>
-                    {p.name} · {p.course}
-                  </b>
-                  <p>
-                    {remaining(db, p)} practical credits free ·{" "}
-                    {
-                      lessons.filter(
-                        (l: Row) =>
-                          l.student === p.id &&
-                          l.state === "Completed" &&
-                          l.type === "Simulator",
-                      ).length
-                    }{" "}
-                    simulator sessions complete ·{" "}
-                    {lessons.some(
-                      (l: Row) =>
-                        l.student === p.id &&
-                        l.state === "Completed" &&
-                        l.type === "Theory",
-                    )
-                      ? "Theory complete"
-                      : "Theory pending"}
-                  </p>
-                </>
-              ))}
-            {student &&
-              action(
-                "quiz",
-                "Practice test",
-                {},
-                <>
-                  {questions.map(([title, ...answers], i) => (
-                    <div key={i}>
-                      {select(
-                        "answer" + i,
-                        title,
-                        answers.map((name, id) => ({ id, name })),
-                      )}
+                        ]}
+                      />
+                      <Field
+                        name="when"
+                        title="Time"
+                        type="datetime-local"
+                        defaultValue={ist()}
+                      />
                     </div>
-                  ))}
-                </>,
-              )}
-            {!guardian &&
-              !teacher &&
-              rows(quizzes, (r) => (
-                <b>
-                  {name(r.student)} · {r.score}/5 ·{" "}
-                  {r.score >= 4 ? "Ready for review" : "Keep practising"}
-                </b>
-              ))}
-            {rows(progress, (r) => (
-              <>
-                <h3>
-                  {name(r.student)} · {r.skill} · {r.score}/5
-                </h3>
-                <p>
-                  {day(r.created)} · {r.attendance} · {r.feedback}
-                </p>
-                {r.internal}
-              </>
-            ))}
-            {teacher &&
-              rows(pupils, (r) => (
-                <p>
-                  {r.name} · {r.phone} · {r.pickup}
-                </p>
-              ))}
-          </>
-        )}
-        {page === "Licence" && (
-          <>
-            {staff && (
-              <>
-                {action(
-                  "licence",
-                  "Verify licence dates",
-                  {},
-                  <>
-                    {who}
-                    {input("issued", "Issued", "date")}
-                    {input(
-                      "expires",
-                      "Expiry on document (blank uses school default)",
-                      "date",
-                      "",
-                      false,
-                    )}
-                  </>,
-                )}
-                {action(
-                  "book",
-                  "Record confirmed test",
-                  { type: "RTO" },
-                  slot(undefined, true),
-                )}
-              </>
-            )}
-            {rows(pupils, (p) => (
-              <p>
-                {p.name} ·{" "}
-                {p.issued
-                  ? "Eligible from " +
-                    day(Date.parse(p.issued) + config.wait * 86400000) +
-                    " · Expires " +
-                    p.expires
-                  : "Awaiting licence"}
-              </p>
-            ))}
-            {rows(
-              lessons.filter((l: Row) => l.type === "RTO"),
-              schedule,
-            )}
-            {student &&
-              action("review", "Leave a review", {}, input("note", "Review"))}
-          </>
+                    <Field name="amount" title="Amount in INR" type="number" />
+                    <Field name="note" title="Details" />
+                  </div>
+                ),
+              })
+            }
+            onToggleOffline={(v) => act("offline", { id: v.id })}
+          />
         )}
 
-        {page === "Guardians" &&
-          rows(links, (l) => (
-            <>
-              <h3>
-                {name(l.student)} + {name(l.guardian)}
-              </h3>
-              <p>
-                {l.revoked
-                  ? "Revoked"
-                  : l.consent && l.accepted
-                    ? "Sharing active"
-                    : "Pending approval"}{" "}
-                · Read-only attendance, progress and shared feedback
-              </p>
-              {!l.revoked && (
-                <>
-                  {((student && !l.consent) || (guardian && !l.accepted)) &&
-                    action(
-                      "consent",
-                      guardian ? "Accept invitation" : "Approve sharing",
-                      { id: l.id },
-                    )}
-                  {!guardian &&
-                    action("consent", "Revoke access", {
-                      id: l.id,
-                      revoke: true,
-                    })}
-                </>
-              )}
-            </>
-          ))}
+        {page === "Progress" && (
+          <ProgressTab
+            db={db}
+            me={me}
+            pupils={pupils}
+            lessons={lessons}
+            progress={progress}
+            quizzes={quizzes}
+            query={q}
+            name={name}
+            onStartQuiz={() =>
+              openModal({
+                title: "Practice test",
+                subtitle: "Select the correct answer for all 5 road-sign questions",
+                wide: true,
+                action: "quiz",
+                submitLabel: "Submit answers",
+                fields: (
+                  <div className="space-y-4">
+                    {questions.map(([title, ...answers], i) => (
+                      <div
+                        key={i}
+                        className="p-4 rounded-xl bg-white border border-black/[0.06]"
+                      >
+                        <SelectField
+                          name={"answer" + i}
+                          title={`${i + 1}. ${title}`}
+                          items={answers.map((label, id) => ({
+                            id,
+                            name: label,
+                          }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ),
+              })
+            }
+          />
+        )}
+
+        {page === "Licence" && (
+          <LicenceTab
+            staff={staff}
+            student={student}
+            pupils={pupils}
+            lessons={lessons}
+            config={config}
+            query={q}
+            name={name}
+            onVerifyLicence={() =>
+              openModal({
+                title: "Verify licence dates",
+                action: "licence",
+                submitLabel: "Save licence dates",
+                fields: (
+                  <div className="space-y-3.5">
+                    {who}
+                    <Field name="issued" title="Issued" type="date" />
+                    <Field
+                      name="expires"
+                      title="Expiry on document (blank uses school default)"
+                      type="date"
+                      required={false}
+                    />
+                  </div>
+                ),
+              })
+            }
+            onRecordTest={() =>
+              openModal({
+                title: "Record confirmed test",
+                action: "book",
+                data: { type: "RTO" },
+                submitLabel: "Save test booking",
+                fields: slotFields(undefined, true),
+              })
+            }
+            onSelectLesson={(l) => setSelectedLessonId(l.id)}
+            onLeaveReview={() =>
+              openModal({
+                title: "Leave a review",
+                action: "review",
+                submitLabel: "Post review",
+                fields: (
+                  <Field
+                    name="note"
+                    title="Share your experience with FirstGear"
+                  />
+                ),
+              })
+            }
+          />
+        )}
+
         {page === "Documents" && (
-          <>
-            {action(
-              "upload",
-              "Upload document",
-              {},
-              <>
-                {who}
-                {select("label", "Type", [
-                  "Identity",
-                  "Address",
-                  "Licence",
-                  "Photo",
-                ])}
-                <input
-                  name="file"
-                  required
-                  type="file"
-                  accept="image/jpeg,image/png,application/pdf"
-                />
-                <button
-                  className="soft"
-                  type="button"
-                  onClick={async (e) => {
-                    const f =
-                      e.currentTarget.form!.querySelector<HTMLInputElement>(
-                        "input[type=file]",
-                      )!.files?.[0];
-                    if (!f?.type.startsWith("image/"))
-                      return M("Use a photo for OCR");
-                    try {
-                      M("Reading image…");
-                      const { createWorker } = await import("tesseract.js");
-                      const w = await createWorker("eng");
-                      try {
-                        O((await w.recognize(f)).data.text.slice(0, 2000));
-                        M("Review the text before saving");
-                      } finally {
-                        await w.terminate();
-                      }
-                    } catch {
-                      M("Enter the details manually");
-                    }
-                  }}
-                >
-                  Read photo
-                </button>
-                <textarea
-                  placeholder="Review extracted details"
-                  name="notes"
-                  value={ocr}
-                  onChange={(e) => O(e.target.value)}
-                />
-              </>,
-            )}
-            {student &&
-              action(
-                "upload",
-                "Sign enrolment",
-                {
+          <DocumentsTab
+            student={student}
+            files={files}
+            query={q}
+            busy={busy}
+            name={name}
+            onUpload={() => {
+              O("");
+              openModal({
+                title: "Upload document",
+                subtitle: "JPG, PNG, or PDF under 2 MB",
+                action: "upload",
+                submitLabel: "Save document",
+                fields: (
+                  <div className="space-y-3.5">
+                    {who}
+                    <SelectField
+                      name="label"
+                      title="Type"
+                      items={["Identity", "Address", "Licence", "Photo"]}
+                    />
+                    <label className="fg-label space-y-1.5">
+                      <span>File</span>
+                      <input
+                        className="fg-input"
+                        name="file"
+                        required
+                        type="file"
+                        accept="image/jpeg,image/png,application/pdf"
+                      />
+                    </label>
+                    <SoftButton
+                      onClick={async () => {
+                        const f =
+                          document.querySelector<HTMLInputElement>(
+                            "dialog.fg-dialog input[type=file]",
+                          )?.files?.[0];
+                        if (!f?.type.startsWith("image/"))
+                          return M("Use a photo for OCR");
+                        try {
+                          M("Reading image…");
+                          const { createWorker } = await import("tesseract.js");
+                          const w = await createWorker("eng");
+                          try {
+                            const text = (await w.recognize(f)).data.text.slice(
+                              0,
+                              2000,
+                            );
+                            O(text);
+                            const ta =
+                              document.querySelector<HTMLTextAreaElement>(
+                                "dialog.fg-dialog textarea[name=notes]",
+                              );
+                            if (ta) ta.value = text;
+                            M("Review the text before saving");
+                          } finally {
+                            await w.terminate();
+                          }
+                        } catch {
+                          M("Enter the details manually");
+                        }
+                      }}
+                    >
+                      Read photo (OCR)
+                    </SoftButton>
+                    <label className="fg-label space-y-1.5">
+                      <span>Review extracted details</span>
+                      <textarea
+                        className="fg-input min-h-[100px]"
+                        placeholder="Extracted text appears here..."
+                        name="notes"
+                        defaultValue={ocr}
+                      />
+                    </label>
+                  </div>
+                ),
+              });
+            }}
+            onSign={() =>
+              openModal({
+                title: "Sign enrolment",
+                subtitle: `I confirm enrolment in ${me.course} as ${me.name}.`,
+                action: "upload",
+                data: {
                   label: "Signature",
                   notes: "Enrolment · " + me.name + " · " + me.course,
                 },
-                <>
-                  <p>
-                    I confirm enrolment in {me.course} as {me.name}.
-                  </p>
-                  {who}
-                  <canvas
-                    width="500"
-                    height="160"
-                    ref={canvas}
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      e.currentTarget.getContext("2d")!.beginPath();
-                    }}
-                    onPointerMove={(e) => {
-                      const c = e.currentTarget;
-                      if (!c.hasPointerCapture(e.pointerId)) return;
-                      const ctx = c.getContext("2d")!;
-                      ctx.lineTo(
-                        (e.nativeEvent.offsetX * 500) / c.clientWidth,
-                        (e.nativeEvent.offsetY * 160) / c.clientHeight,
-                      );
-                      ctx.stroke();
-                      c.dataset.signed = "yes";
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      canvas.current!.width = 500;
-                      delete canvas.current!.dataset.signed;
-                    }}
-                  >
-                    Clear
-                  </button>
-                </>,
-              )}
-            {rows(files, (f) => (
-              <>
-                <b>
-                  {name(f.student)} · {f.label}
-                </b>
-                <p>{f.notes}</p>
-                {action("download", "Download", { id: f.id })}
-              </>
-            ))}
-          </>
-        )}
-        {page === "Billing" && (
-          <>
-            {staff &&
-              db.conflicts?.map((o: Row) => (
-                <p key={o.id}>
-                  Payment reconciliation required · {o.capture} ·{" "}
-                  {money(o.amount)}
-                </p>
-              ))}
-            {staff &&
-              action(
-                "invoice",
-                "Issue invoice",
-                {},
-                <>
-                  {who}
-                  {input("title", "Service")}
-                  {input("price", "School fee including tax", "number")}
-                  {input("gov", "Government fee", "number", 0)}
-                </>,
-              )}
-            {rows(invoices, (b) => (
-              <>
-                <h3>
-                  {name(b.student)} · {b.title}
-                </h3>
-                <p>
-                  FirstGear · {day(b.created)} · {b.id} · GSTIN {b.gstin}
-                </p>
-                <p>
-                  School {money(b.amount - b.gov - b.gst)} · GST {b.rate}%{" "}
-                  {money(b.gst)} · Government {money(b.gov)}
-                </p>
-                <b>
-                  Total {money(b.amount)} · Due {money(due(db, b))}
-                </b>
-                {due(db, b) > 0 &&
-                  action(
-                    staff ? "cash" : "checkout",
-                    staff ? "Record cash" : "Pay online",
-                    { id: b.id },
-                    amount,
-                  )}
-                {payments
-                  .filter((p: Row) => p.invoice === b.id)
-                  .map((p: Row) => (
-                    <div key={p.id}>
-                      <p>
-                        Receipt {p.ref} · {day(p.created)} · {p.method} ·{" "}
-                        {money(p.amount)}
-                      </p>
-                      {owner &&
-                        p.amount > 0 &&
-                        action(
-                          p.method === "Cash" ? "cashRefund" : "refund",
-                          "Refund",
-                          { id: p.id },
-                          amount,
-                        )}
+                submitLabel: "Save signature",
+                fields: (
+                  <div className="space-y-3">
+                    {who}
+                    <div className="rounded-2xl bg-white border-2 border-dashed border-black/15 p-2">
+                      <canvas
+                        width="500"
+                        height="160"
+                        ref={canvas}
+                        className="w-full h-[150px] touch-none cursor-crosshair bg-white rounded-xl"
+                        onPointerDown={(e) => {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          const ctx = e.currentTarget.getContext("2d")!;
+                          ctx.lineWidth = 2.5;
+                          ctx.lineCap = "round";
+                          ctx.strokeStyle = "#14171f";
+                          ctx.beginPath();
+                          ctx.moveTo(
+                            (e.nativeEvent.offsetX * 500) /
+                              e.currentTarget.clientWidth,
+                            (e.nativeEvent.offsetY * 160) /
+                              e.currentTarget.clientHeight,
+                          );
+                        }}
+                        onPointerMove={(e) => {
+                          const c = e.currentTarget;
+                          if (!c.hasPointerCapture(e.pointerId)) return;
+                          const ctx = c.getContext("2d")!;
+                          ctx.lineTo(
+                            (e.nativeEvent.offsetX * 500) / c.clientWidth,
+                            (e.nativeEvent.offsetY * 160) / c.clientHeight,
+                          );
+                          ctx.stroke();
+                          c.dataset.signed = "yes";
+                        }}
+                      />
                     </div>
-                  ))}
-                <button
-                  className="soft"
-                  onClick={(e) => {
-                    const a = e.currentTarget.closest("article")!;
-                    a.classList.add("print");
-                    window.print();
-                    a.classList.remove("print");
-                  }}
-                >
-                  Print invoice
-                </button>
-              </>
-            ))}
-          </>
+                    <SoftButton
+                      onClick={() => {
+                        if (!canvas.current) return;
+                        canvas.current.width = 500;
+                        delete canvas.current.dataset.signed;
+                      }}
+                    >
+                      Clear signature
+                    </SoftButton>
+                  </div>
+                ),
+              })
+            }
+            onDownload={(f) => act("download", { id: f.id })}
+          />
         )}
+
+        {page === "Guardians" && (
+          <GuardiansTab
+            me={me}
+            links={links}
+            query={q}
+            busy={busy}
+            name={name}
+            onApprove={(l) => act("consent", { id: l.id })}
+            onRevoke={(l) => act("consent", { id: l.id, revoke: true })}
+          />
+        )}
+
+        {page === "Billing" && (
+          <BillingTab
+            db={db}
+            owner={owner}
+            staff={staff}
+            invoices={invoices}
+            payments={payments}
+            conflicts={db.conflicts}
+            query={q}
+            name={name}
+            onIssueInvoice={() =>
+              openModal({
+                title: "Issue invoice",
+                action: "invoice",
+                submitLabel: "Issue GST invoice",
+                fields: (
+                  <div className="space-y-3.5">
+                    {who}
+                    <Field name="title" title="Service" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <Field
+                        name="price"
+                        title="School fee including tax"
+                        type="number"
+                      />
+                      <Field
+                        name="gov"
+                        title="Government fee"
+                        type="number"
+                        defaultValue={0}
+                      />
+                    </div>
+                  </div>
+                ),
+              })
+            }
+            onPay={(b) =>
+              openModal({
+                title: staff ? "Record cash payment" : "Pay online",
+                subtitle: `${b.title} · Due ${money(due(db, b))}`,
+                action: staff ? "cash" : "checkout",
+                data: { id: b.id },
+                submitLabel: staff ? "Record cash" : "Proceed to checkout",
+                fields: (
+                  <Field name="amount" title="Amount in INR" type="number" />
+                ),
+              })
+            }
+            onRefund={(p) =>
+              openModal({
+                title: "Issue refund",
+                subtitle: `Receipt ${p.ref} · ${money(p.amount)}`,
+                action: p.method === "Cash" ? "cashRefund" : "refund",
+                data: { id: p.id },
+                submitLabel: "Confirm refund",
+                fields: (
+                  <Field name="amount" title="Amount in INR" type="number" />
+                ),
+              })
+            }
+          />
+        )}
+
         {page === "Reports" && (
-          <>
-            <select value={range} onChange={(e) => R(+e.target.value)}>
-              <option value="1">Today</option>
-              <option value="7">Last week</option>
-              <option value="30">Last 30 days</option>
-            </select>
-            <h3>
-              Net collections {money(earned)} · Fleet{" "}
-              {money(total(costs.filter(recent)))}
-            </h3>
-            <p>
-              Enrolled {leads.filter((l: Row) => recent(l) && l.student).length}{" "}
-              / {leads.filter(recent).length} enquiries · First test passes{" "}
-              {
-                pupils.filter(
-                  (p: Row) =>
-                    lessons
-                      .filter(
-                        (l: Row) => l.type === "RTO" && l.student === p.id,
-                      )
-                      .sort((a: Row, b: Row) =>
-                        a.start.localeCompare(b.start),
-                      )[0]?.state === "Passed",
-                ).length
-              }{" "}
-              overall
-            </p>
-            <div className="cards">
-              {reportRows.slice(1, 10).map(([key, value], i) => (
-                <article key={key}>
-                  <small>{key}</small>
-                  <h3>{i < 4 ? value : money(value)}</h3>
-                </article>
-              ))}
-            </div>
-            <h3>Collections by learner course</h3>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={chart}>
-                <XAxis dataKey="name" />
-                <Tooltip />
-                <Bar dataKey="INR" fill="#323740" radius={8} />
-              </BarChart>
-            </ResponsiveContainer>
-            {rows(teachers, (t) => {
-              const hours =
-                lessons
-                  .filter(
-                    (l: Row) =>
-                      l.teacher === t.id &&
-                      l.state === "Completed" &&
-                      recent({ created: Date.parse(l.start + "+05:30") }),
-                  )
-                  .reduce((s: number, l: Row) => s + l.minutes, 0) / 60;
-              return (
-                <b>
-                  {t.name} · {hours} hours · {money(hours * config.rate)}
-                </b>
-              );
-            })}
-            {rows(fleet, (v) => (
-              <p>
-                {v.name} ·{" "}
-                {money(
-                  total(costs.filter((r: Row) => r.car === v.id && recent(r))),
-                )}{" "}
-                ·{" "}
-                {
-                  costs.filter(
-                    (r: Row) =>
-                      r.car === v.id && recent(r) && r.type === "Breakdown",
-                  ).length
-                }{" "}
-                breakdowns
-              </p>
-            ))}
-            {rows(reviews, (v) => (
-              <p>
-                {name(v.student)} · {v.note}
-              </p>
-            ))}
-            <a
-              download="collections.csv"
-              href={
-                "data:text/csv;charset=utf-8," +
-                encodeURIComponent(
-                  "Metric,Value\n" +
-                    [...reportRows, ...chart.map((r) => [r.name, r.INR])]
-                      .map((r) => r.join(","))
-                      .join("\n"),
-                )
-              }
-            >
-              Download report
-            </a>
-            {action(
-              "config",
-              "School settings",
-              {},
-              <>
-                {input("gstin", "GSTIN", "text", config.gstin)}
-                {input("gst", "GST %", "number", config.gst)}
-                {input("rate", "Hourly pay", "number", config.rate)}
-                {input("extra", "Extra lesson", "number", config.extra)}
-                {input("wait", "Waiting days", "number", config.wait)}
-                {input("months", "Validity months", "number", config.months)}
-              </>,
-            )}
-          </>
+          <ReportsTab
+            range={range}
+            onRangeChange={R}
+            earned={earned}
+            fleetCost={fleetCost}
+            reportRows={reportRows}
+            chart={chart}
+            pupils={pupils}
+            lessons={lessons}
+            leads={leads}
+            teachers={teachers}
+            fleet={fleet}
+            costs={costs}
+            reviews={reviews}
+            config={config}
+            recent={recent}
+            total={total}
+            name={name}
+            onOpenSettings={() =>
+              openModal({
+                title: "School settings",
+                action: "config",
+                submitLabel: "Save settings",
+                fields: (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="sm:col-span-2">
+                      <Field
+                        name="gstin"
+                        title="GSTIN"
+                        defaultValue={config.gstin}
+                      />
+                    </div>
+                    <Field
+                      name="gst"
+                      title="GST %"
+                      type="number"
+                      defaultValue={config.gst}
+                    />
+                    <Field
+                      name="rate"
+                      title="Hourly pay"
+                      type="number"
+                      defaultValue={config.rate}
+                    />
+                    <Field
+                      name="extra"
+                      title="Extra lesson"
+                      type="number"
+                      defaultValue={config.extra}
+                    />
+                    <Field
+                      name="wait"
+                      title="Waiting days"
+                      type="number"
+                      defaultValue={config.wait}
+                    />
+                    <Field
+                      name="months"
+                      title="Validity months"
+                      type="number"
+                      defaultValue={config.months}
+                    />
+                  </div>
+                ),
+              })
+            }
+          />
         )}
+
         {page === "Inbox" && (
+          <InboxTab
+            me={me}
+            alerts={alerts}
+            query={q}
+            busy={busy}
+            onToggleOpt={() => act("opt", { opt: !me.opt })}
+          />
+        )}
+      </Shell>
+
+      {/* Interactive Lesson Slide-Over Drawer (opened by clicking any Gantt pill or List card) */}
+      <SlideOverDrawer
+        open={!!selectedLesson}
+        title={selectedLesson ? `${selectedLesson.type} Session` : ""}
+        subtitle={
+          selectedLesson
+            ? `${selectedLesson.start.replace("T", " ")} IST`
+            : undefined
+        }
+        onClose={() => setSelectedLessonId(null)}
+      >
+        {selectedLesson && (
           <>
-            {action(
-              "opt",
-              me.opt ? "Stop WhatsApp updates" : "Enable WhatsApp updates",
-              { opt: !me.opt },
-            )}
-            {rows(alerts.slice().reverse(), (r) => (
-              <p>
-                {ist(r.created)} · {r.text} · Email {r.email} · WhatsApp{" "}
-                {r.whatsapp} {r.failed ? "Follow up required" : ""}
-              </p>
-            ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge label={selectedLesson.type} />
+              <StatusBadge label={selectedLesson.state} />
+              {selectedLesson.conflict && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-700 border border-rose-500/30 text-[11px] font-bold">
+                  <AlertTriangle className="w-3 h-3" />
+                  Needs a car
+                </span>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl border border-black/[0.06] divide-y divide-black/[0.06] overflow-hidden">
+              <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#5a616d] font-semibold inline-flex items-center gap-2">
+                  <User className="w-4 h-4" />
+                  Learner
+                </span>
+                <span className="font-bold text-[#14171f]">
+                  {name(selectedLesson.student)}
+                </span>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#5a616d] font-semibold inline-flex items-center gap-2">
+                  <User className="w-4 h-4" />
+                  Instructor
+                </span>
+                <span className="font-bold text-[#14171f]">
+                  {name(selectedLesson.teacher)}
+                </span>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#5a616d] font-semibold inline-flex items-center gap-2">
+                  <CarFront className="w-4 h-4" />
+                  Vehicle
+                </span>
+                <span className="font-bold text-[#14171f]">
+                  {name(selectedLesson.car)}
+                </span>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#5a616d] font-semibold inline-flex items-center gap-2">
+                  <Clock className="w-4 h-4" />
+                  Duration
+                </span>
+                <span className="font-bold text-[#14171f] tabular">
+                  {selectedLesson.minutes} min
+                </span>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#5a616d] font-semibold inline-flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4" />
+                  Start (IST)
+                </span>
+                <span className="font-bold text-[#14171f] tabular">
+                  {selectedLesson.start.replace("T", " ")}
+                </span>
+              </div>
+              {(selectedLesson.location || selectedLesson.reference) && (
+                <div className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-[#5a616d] font-semibold inline-flex items-center gap-2">
+                    <MapPin className="w-4 h-4" />
+                    RTO Details
+                  </span>
+                  <span className="font-bold text-[#14171f]">
+                    {selectedLesson.location} {selectedLesson.reference}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Role-appropriate actions */}
+            <div className="space-y-2.5 pt-2">
+              {selectedLesson.type === "RTO" ? (
+                staff &&
+                selectedLesson.state === "Booked" && (
+                  <div className="flex flex-col gap-2">
+                    <PrimaryButton
+                      onClick={() =>
+                        openModal({
+                          title: "Assign test car",
+                          action: "testCar",
+                          data: { id: selectedLesson.id },
+                          submitLabel: "Assign car",
+                          fields: (
+                            <SelectField name="car" title="Car" items={fleetOptions} />
+                          ),
+                        })
+                      }
+                    >
+                      <CarFront className="w-4 h-4" />
+                      Assign car
+                    </PrimaryButton>
+                    <DarkButton
+                      onClick={() =>
+                        openModal({
+                          title: "Record test result",
+                          action: "result",
+                          data: { id: selectedLesson.id },
+                          submitLabel: "Save outcome",
+                          fields: (
+                            <SelectField
+                              name="result"
+                              title="Outcome"
+                              items={["Passed", "Failed"]}
+                            />
+                          ),
+                        })
+                      }
+                    >
+                      Record result
+                    </DarkButton>
+                  </div>
+                )
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {((student && selectedLesson.state === "Pending") ||
+                    (!teacher &&
+                      selectedLesson.state === "Booked" &&
+                      selectedLesson.type !== "Trial")) && (
+                    <DarkButton onClick={() => openMoveLesson(selectedLesson)}>
+                      <RotateCcw className="w-4 h-4" />
+                      {selectedLesson.state === "Pending"
+                        ? "Accept new time"
+                        : "Move lesson"}
+                    </DarkButton>
+                  )}
+                  {selectedLesson.state === "Booked" && !student && (
+                    <PrimaryButton
+                      onClick={() => openFinishLesson(selectedLesson)}
+                    >
+                      Finish lesson
+                    </PrimaryButton>
+                  )}
+                  {selectedLesson.state === "Booked" && !teacher && (
+                    <DangerButton
+                      className="justify-center py-2.5 text-sm"
+                      onClick={() => openCancelLesson(selectedLesson)}
+                    >
+                      Cancel lesson
+                    </DangerButton>
+                  )}
+                </div>
+              )}
+            </div>
           </>
         )}
-      </motion.section>
-    </div>
+      </SlideOverDrawer>
+
+      {/* Universal Form Modal */}
+      <ActionModal
+        open={!!modal}
+        title={modal?.title || ""}
+        subtitle={modal?.subtitle}
+        wide={modal?.wide}
+        onClose={() => openModal(null)}
+      >
+        {modal && (
+          <form
+            ref={modalFormRef}
+            key={modal.title + (modal.data?.id || "")}
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = e.currentTarget;
+              act(modal.action, { ...form(f), ...modal.data }, f);
+            }}
+          >
+            {modal.fields}
+            {modalMsg && (
+              <div
+                role="status"
+                className={`text-xs font-semibold rounded-xl px-3.5 py-2.5 border ${
+                  modalMsg.error
+                    ? "bg-rose-50 text-rose-800 border-rose-200"
+                    : "bg-[#bdff32]/25 text-[#14171f] border-[#14171f]/15"
+                }`}
+              >
+                {modalMsg.text}
+              </div>
+            )}
+            {modalSlots.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#5a616d]">
+                  Tap an available time (IST)
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                  {modalSlots.map((slotTime) => (
+                    <button
+                      key={slotTime}
+                      type="button"
+                      onClick={() => {
+                        const timeInput =
+                          modalFormRef.current?.querySelector<HTMLInputElement>(
+                            'input[name="time"]',
+                          );
+                        if (timeInput) {
+                          timeInput.value = slotTime;
+                          timeInput.dispatchEvent(
+                            new Event("input", { bubbles: true }),
+                          );
+                        }
+                        setModalMsg({
+                          text: `Selected ${slotTime} IST — click "${modal.submitLabel}" to confirm.`,
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#14171f] hover:bg-[#bdff32] text-white hover:text-[#14171f] text-xs font-bold tabular transition-colors"
+                    >
+                      {slotTime}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-black/[0.07]">
+              <SoftButton onClick={() => openModal(null)}>Cancel</SoftButton>
+              <PrimaryButton type="submit" disabled={busy}>
+                {busy ? "Please wait…" : modal.submitLabel}
+              </PrimaryButton>
+            </div>
+          </form>
+        )}
+      </ActionModal>
+    </>
   );
 }

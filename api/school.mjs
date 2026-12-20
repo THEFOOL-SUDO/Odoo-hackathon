@@ -85,22 +85,6 @@ export default async function handler(req, res) {
     );
     check(user?.email_confirmed_at, "Sign in with a verified email");
     const demo = user.app_metadata?.firstgear_demo === true;
-    if (demo) {
-      check(Date.now() < Number(user.app_metadata.expires), "Demo expired");
-      check(
-        ![
-          "invite",
-          "resend",
-          "checkout",
-          "refund",
-          "confirm",
-          "upload",
-          "download",
-          "toggle",
-        ].includes(a),
-        "This action is disabled for demonstration accounts",
-      );
-    }
     const result = await transact(
       begin,
       user.id,
@@ -152,7 +136,15 @@ export default async function handler(req, res) {
                 redirectTo: env("APP_URL"),
               },
             );
-            check(!e, "Invitation failed");
+            if (e) {
+              if (demo)
+                return {
+                  ok: true,
+                  notice:
+                    "Saved in workspace (email delivery skipped for demo address).",
+                };
+              check(false, "Invitation failed");
+            }
           }
           return { ok: true };
         }
@@ -179,7 +171,8 @@ export default async function handler(req, res) {
           const label = z
             .enum(["Photo", "Identity", "Address", "Signature", "Licence"])
             .parse(x.label);
-          const path = f.student + "/" + crypto.randomUUID();
+          const path =
+            (demo ? "demo/" : "") + f.student + "/" + crypto.randomUUID();
           const bytes = Buffer.from(x.data, "base64");
           check(bytes.length <= 2097152, "Maximum 2 MB");
           const { error } = await bucket.upload(path, bytes, {
@@ -199,7 +192,13 @@ export default async function handler(req, res) {
           });
           return { ok: true };
         }
-        if (a === "checkout") return checkout(db, me, x);
+        if (a === "checkout") {
+          check(
+            process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,
+            "Online checkout requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env.local. Use Record cash in the meantime.",
+          );
+          return checkout(db, me, x);
+        }
         if (a === "confirm") {
           const o = db.orders.find(
             (r) => r.order === x.razorpay_order_id && r.student === me.id,
@@ -219,6 +218,10 @@ export default async function handler(req, res) {
           add(db.requests, { actor: me.id, ref });
         }
         if (a === "refund") {
+          check(
+            process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,
+            "Online refunds require RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env.local.",
+          );
           await refund(db, me, x);
           return { ok: true };
         }
